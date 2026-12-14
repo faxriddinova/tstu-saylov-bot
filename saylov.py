@@ -146,7 +146,7 @@ def get_user_voted_nid(user_id, kat):
 async def api(method, payload):
     url = f"{URL}/{method}"
     try:
-        async with session.post(url, data=payload, timeout=6) as resp:
+        async with session.post(url, data=payload, timeout=8) as resp:
             return await resp.json()
     except Exception:
         return {"ok": False}
@@ -199,6 +199,9 @@ async def push_screen(chat_id, text, kb, msg_id=None):
         p_edit["message_id"] = msg_id
         res = await api("editMessageText", p_edit)
         if res.get("ok"):
+            return
+        desc = res.get("description", "").lower()
+        if "message is not modified" in desc:
             return
     await api("sendMessage", payload)
 
@@ -257,7 +260,11 @@ async def show_cand(chat_id, msg_id, kat, user_id=None):
         nid_str = str(n["id"])
         c = counts[nid_str]
         qisqa = " ".join(n["fio"].split()[:2])
-        txt += f"{em('USER', '👤')} <b>{i+1}. {html.escape(n['fio'])}</b>\n{em('DOT', '🔸')} <i>{html.escape(n['info'])}</i>\n\n"
+        ovoz_qator = "" if hide else f" — <b>{c} ta ovoz</b>"
+        txt += (
+            f"{em('USER', '👤')} <b>{i+1}. {html.escape(n['fio'])}</b>{ovoz_qator}\n"
+            f"{em('DOT', '🔸')} <i>{html.escape(n['info'])}</i>\n\n"
+        )
 
         if voted_nid:
             is_chosen = (nid_str == voted_nid)
@@ -557,6 +564,7 @@ async def bot_loop():
     load_db()
     async with aiohttp.ClientSession() as sess:
         session = sess
+        await api("deleteWebhook", {"drop_pending_updates": "true"})
         offset = 0
         print("Bot Render’da maksimal tezlik rejimida ishga tushdi!")
         while True:
