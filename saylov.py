@@ -2,11 +2,9 @@ import asyncio
 import json
 import os
 import html
-import time
 import csv
 import io
 import uuid
-import re
 from datetime import datetime, timedelta, timezone
 import aiohttp
 from aiohttp import web
@@ -66,21 +64,31 @@ session = None
 db_lock = asyncio.Lock()
 save_pending = False
 
+
 def now_uz():
     return datetime.now(TZ)
+
 
 def em(key, fallback):
     return f'<tg-emoji emoji-id="{EMOJI[key]}">{fallback}</tg-emoji>'
 
+
 def btn(text, callback_data=None, url=None, copy_text=None, switch_inline=None, style=None, emoji_key=None):
     b = {"text": text}
-    if callback_data: b["callback_data"] = callback_data
-    if url: b["url"] = url
-    if copy_text: b["copy_text"] = {"text": copy_text}
-    if switch_inline is not None: b["switch_inline_query"] = switch_inline
-    if style: b["style"] = style
-    if emoji_key and emoji_key in EMOJI: b["icon_custom_emoji_id"] = EMOJI[emoji_key]
+    if callback_data:
+        b["callback_data"] = callback_data
+    if url:
+        b["url"] = url
+    if copy_text:
+        b["copy_text"] = {"text": copy_text}
+    if switch_inline is not None:
+        b["switch_inline_query"] = switch_inline
+    if style:
+        b["style"] = style
+    if emoji_key and emoji_key in EMOJI:
+        b["icon_custom_emoji_id"] = EMOJI[emoji_key]
     return b
+
 
 def load_db():
     global DB
@@ -97,6 +105,7 @@ def load_db():
     DB.setdefault("hide_results", False)
     DB.setdefault("seen_users", [])
 
+
 async def save_db_async():
     global save_pending
     async with db_lock:
@@ -109,11 +118,13 @@ async def save_db_async():
             print("Saqlashda xato:", e)
     save_pending = False
 
+
 def schedule_save():
     global save_pending
     if not save_pending:
         save_pending = True
         asyncio.create_task(save_db_async())
+
 
 def get_vote_counts():
     counts = {str(n["id"]): 0 for n in NOMZODLAR}
@@ -124,6 +135,14 @@ def get_vote_counts():
                 counts[nid] += 1
     return counts
 
+
+def get_user_voted_nid(user_id, kat):
+    for r in DB["records"]:
+        if str(r["user_id"]) == str(user_id) and r["kat"] == kat and r["status"] == "active":
+            return str(r["nomzod_id"])
+    return None
+
+
 async def api(method, payload):
     url = f"{URL}/{method}"
     try:
@@ -132,6 +151,7 @@ async def api(method, payload):
     except Exception:
         return {"ok": False}
 
+
 async def answer_cb(cb_id, text=None, show_alert=False):
     payload = {"callback_query_id": cb_id}
     if text:
@@ -139,11 +159,13 @@ async def answer_cb(cb_id, text=None, show_alert=False):
         payload["show_alert"] = str(show_alert).lower()
     await api("answerCallbackQuery", payload)
 
+
 async def check_sub(user_id):
     if not MAJBURIY_TEKSHIRUV:
         return True
     res = await api("getChatMember", {"chat_id": KANAL, "user_id": user_id})
     return res.get("result", {}).get("status", "") in ["creator", "administrator", "member"]
+
 
 def get_status_line():
     if DB.get("closed"):
@@ -159,11 +181,15 @@ def get_status_line():
     left = f"{days} kun {hrs} soat {mins} daqiqa" if days > 0 else f"{hrs} soat {mins} daqiqa"
     return f"{em('CLOCK', '⏳')} Tugashiga: <b>{left}</b>"
 
+
 def make_bar(pct):
     filled = max(0, min(10, round(pct / 10)))
     return "▰" * filled + "▱" * (10 - filled)
 
+
 async def push_screen(chat_id, text, kb, msg_id=None):
+    if len(text) > 4000:
+        text = text[:3980] + "..."
     payload = {
         "chat_id": chat_id,
         "text": text,
@@ -177,6 +203,7 @@ async def push_screen(chat_id, text, kb, msg_id=None):
         if res.get("ok"):
             return
     await api("sendMessage", payload)
+
 
 async def main_menu(chat_id, fname, msg_id=None, is_adm=False):
     kb = [
@@ -194,6 +221,7 @@ async def main_menu(chat_id, fname, msg_id=None, is_adm=False):
         f"{em('BOLT', '⚡')} Ovoz berish uchun yo‘nalishni tanlang:"
     )
     await push_screen(chat_id, txt, kb, msg_id)
+
 
 async def show_info(chat_id, msg_id=None):
     txt = (
@@ -214,40 +242,65 @@ async def show_info(chat_id, msg_id=None):
     ]
     await push_screen(chat_id, txt, kb, msg_id)
 
-async def show_cand(chat_id, msg_id, kat):
+
+async def show_cand(chat_id, msg_id, kat, user_id=None):
     items = [n for n in NOMZODLAR if n["kat"] == kat]
     counts = get_vote_counts()
     hide = DB.get("hide_results", False)
-    txt = f"{em('LIST', '📋')} <b>{html.escape(kat).upper()}</b>\n{get_status_line()}\n\n"
+    voted_nid = get_user_voted_nid(user_id, kat) if user_id is not None else None
+
+    txt = f"{em('LIST', '📋')} <b>{html.escape(kat).upper()}</b>\n{get_status_line()}\n"
+    if voted_nid:
+        txt += f"\n{em('CHECK', '✅')} <b>Siz ovoz berdiz!</b> Bu yo‘nalishda qayta ovoz berish mumkin emas.\n"
+    txt += "\n"
+
     kb = []
     for i, n in enumerate(items):
-        c = counts[str(n["id"])]
+        nid_str = str(n["id"])
+        c = counts[nid_str]
         qisqa = " ".join(n["fio"].split()[:2])
         txt += f"{em('USER', '👤')} <b>{i+1}. {html.escape(n['fio'])}</b>\n{em('DOT', '🔸')} <i>{html.escape(n['info'])}</i>\n\n"
-        lbl = f"{i+1}. {qisqa}" if hide else f"{i+1}. {qisqa} ({c})"
-        kb.append([btn(lbl, f"v_{n['id']}", style="success", emoji_key="CHECK")])
+
+        if voted_nid:
+            belgi = "✅ " if nid_str == voted_nid else "🔒 "
+            lbl = f"{belgi}{i+1}. {qisqa}" if hide else f"{belgi}{i+1}. {qisqa} ({c})"
+            kb.append([btn(lbl, "already_voted", style="success" if nid_str == voted_nid else "secondary", emoji_key="CHECK" if nid_str == voted_nid else None)])
+        else:
+            lbl = f"{i+1}. {qisqa}" if hide else f"{i+1}. {qisqa} ({c})"
+            kb.append([btn(lbl, f"v_{n['id']}", style="success", emoji_key="CHECK")])
+
     kb.append([btn("Orqaga", "menu", style="danger", emoji_key="BACK")])
     await push_screen(chat_id, txt, kb, msg_id)
 
-async def show_single(chat_id, nid, msg_id=None):
+
+async def show_single(chat_id, nid, msg_id=None, user_id=None):
     nom = NOMZOD_BY_ID.get(str(nid))
-    if not nom: return
+    if not nom:
+        return
     counts = get_vote_counts()
     c = counts[str(nom["id"])]
     hide = DB.get("hide_results", False)
     ovoz_txt = "Yashirilgan" if hide else f"<b>{c} ta</b>"
+    voted_nid = get_user_voted_nid(user_id, nom["kat"]) if user_id is not None else None
+
     txt = (
         f"{em('USER', '👤')} <b>{html.escape(nom['fio'])}</b>\n"
         f"<blockquote>{em('BINO', '🏛')} {html.escape(nom['kat'])}\n"
         f"{em('DOT', '🔸')} <i>{html.escape(nom['info'])}</i></blockquote>\n\n"
         f"{em('CHART', '📊')} Ovozlar: {ovoz_txt}\n{get_status_line()}"
     )
+    if voted_nid:
+        action_btn = btn("✅ Siz ovoz berdiz", "already_voted", style="success", emoji_key="CHECK")
+    else:
+        action_btn = btn("Ovoz berish" if hide else f"Ovoz berish ({c})", f"v_{nom['id']}", style="success", emoji_key="CHECK")
+
     kb = [
-        [btn("Ovoz berish" if hide else f"Ovoz berish ({c})", f"v_{nom['id']}", style="success", emoji_key="CHECK")],
+        [action_btn],
         [btn("Barcha nomzodlar", f"cat_{nom['kat']}", style="primary", emoji_key="LIST")],
         [btn("Asosiy menyu", "menu", style="danger", emoji_key="BACK")]
     ]
     await push_screen(chat_id, txt, kb, msg_id)
+
 
 async def show_res(chat_id, msg_id=None, is_adm=False):
     if DB.get("hide_results") and not is_adm:
@@ -264,25 +317,25 @@ async def show_res(chat_id, msg_id=None, is_adm=False):
 
     fak_items = sorted([n for n in NOMZODLAR if n["kat"] == "Fakultet yetakchilari"], key=lambda x: counts[str(x["id"])], reverse=True)
     fak_tot = sum(counts[str(n["id"])] for n in fak_items)
-    txt += f"<blockquote expandable>{em('BINO', '🏛')} <b>FAKULTETLAR FAOLLIGI REYTINGI</b> (Jami: {fak_tot})\n\n"
+    txt += f"<blockquote>{em('BINO', '🏛')} <b>FAKULTETLAR FAOLLIGI REYTINGI</b> (Jami: {fak_tot})\n\n"
     for i, n in enumerate(fak_items):
         c = counts[str(n["id"])]
         p = round(c / fak_tot * 100) if fak_tot else 0
         medal = "🥇" if (i == 0 and c > 0) else ("🥈" if (i == 1 and c > 0) else ("🥉" if (i == 2 and c > 0) else f"{i+1}."))
         txt += f"{medal} <b>{html.escape(n['fak'])}</b> — {c} ({p}%)\n{make_bar(p)}\n"
-    txt += "</blockquote>\n"
+    txt += "</blockquote>\n\n"
 
     for kat in ["Fakultet yetakchilari", "Yo‘nalish koordinatorlari"]:
         items = sorted([n for n in NOMZODLAR if n["kat"] == kat], key=lambda x: counts[str(x["id"])], reverse=True)
         tot = sum(counts[str(n["id"])] for n in items)
-        txt += f"<blockquote expandable>{em('TROPHY', '🏆')} <b>{html.escape(kat).upper()}</b> (Jami: {tot})\n\n"
+        txt += f"<blockquote>{em('TROPHY', '🏆')} <b>{html.escape(kat).upper()}</b> (Jami: {tot})\n\n"
         for i, n in enumerate(items):
             c = counts[str(n["id"])]
             p = round(c / tot * 100) if tot else 0
             qisqa = " ".join(n["fio"].split()[:2])
             icon = em("TROPHY", "🏆") if (i == 0 and c > 0) else em("DOT", "•")
             txt += f"{icon} <b>{html.escape(qisqa)}</b> — <b>{p}%</b> ({c})\n{make_bar(p)}\n"
-        txt += "</blockquote>\n"
+        txt += "</blockquote>\n\n"
 
     kb = [
         [btn("Yangilash", "results", style="primary", emoji_key="PLUS1")],
@@ -290,6 +343,7 @@ async def show_res(chat_id, msg_id=None, is_adm=False):
         [btn("Asosiy menyu", "menu", style="danger", emoji_key="BACK")]
     ]
     await push_screen(chat_id, txt, kb, msg_id)
+
 
 async def show_adm(chat_id, msg_id=None):
     counts = get_vote_counts()
@@ -299,11 +353,10 @@ async def show_adm(chat_id, msg_id=None):
     txt = (
         f"{em('ANNOUNCE', '⚙️')} <b>ADMIN PANELI</b>\n\n"
         f"<blockquote>✅ Faol: <b>{total_active}</b> | 🚫 Bekor: <b>{total_revoked}</b>\n{get_status_line()}</blockquote>\n"
-        f"<i>Buyruqlar: /hisobot, /post, /yashirish, /vaqt 18.12 23:59</i>"
+        f"<i>Buyruqlar: /hisobot, /yashirish</i>"
     )
     kb = [
         [btn("Nomzodlar havolalari (Nusxalash)", "adm_links", style="primary", emoji_key="LIST")],
-        [btn("Kanal uchun tayyor post", "post", style="success", emoji_key="ANNOUNCE")],
         [btn("Excel (CSV) hisobot", "adm_csv", style="primary", emoji_key="CHART")],
         [btn(hide_lbl, "adm_toggle_hide", style="primary", emoji_key="WARN")],
         [
@@ -313,6 +366,7 @@ async def show_adm(chat_id, msg_id=None):
         [btn("Asosiy menyu", "menu", style="danger", emoji_key="BACK")]
     ]
     await push_screen(chat_id, txt, kb, msg_id)
+
 
 async def ask_sub(chat_id, fname, msg_id=None, next_cb="menu"):
     txt = (
@@ -324,6 +378,7 @@ async def ask_sub(chat_id, fname, msg_id=None, next_cb="menu"):
         [btn("Obuna bo‘ldim", callback_data=next_cb, style="success", emoji_key="CHECK")]
     ]
     await push_screen(chat_id, txt, kb, msg_id)
+
 
 async def send_csv(chat_id):
     out = io.StringIO()
@@ -348,6 +403,7 @@ async def send_csv(chat_id):
     except Exception:
         pass
 
+
 async def handle_update(upd):
     if "message" in upd:
         msg = upd["message"]
@@ -365,8 +421,12 @@ async def handle_update(upd):
             return
 
         if is_adm:
-            if txt == "/admin": await show_adm(cid); return
-            if txt == "/hisobot": await send_csv(cid); return
+            if txt == "/admin":
+                await show_adm(cid)
+                return
+            if txt == "/hisobot":
+                await send_csv(cid)
+                return
             if txt == "/yashirish":
                 DB["hide_results"] = not DB["hide_results"]
                 schedule_save()
@@ -376,15 +436,17 @@ async def handle_update(upd):
         if txt.startswith("/start nomzod_"):
             nid = txt.replace("/start nomzod_", "").strip()
             if is_adm or not MAJBURIY_TEKSHIRUV:
-                await show_single(cid, nid)
+                await show_single(cid, nid, user_id=uid)
             elif not await check_sub(uid):
                 await ask_sub(cid, fname, next_cb=f"open_{nid}")
             else:
-                await show_single(cid, nid)
+                await show_single(cid, nid, user_id=uid)
             return
 
         if txt == "/start":
-            if is_adm: await main_menu(cid, fname, is_adm=True); return
+            if is_adm:
+                await main_menu(cid, fname, is_adm=True)
+                return
             if not MAJBURIY_TEKSHIRUV:
                 await main_menu(cid, fname)
             elif not await check_sub(uid):
@@ -408,46 +470,70 @@ async def handle_update(upd):
         d = cb["data"]
         is_adm = (cid == DB["admin"])
 
-        await answer_cb(cb["id"])
+        if d != "already_voted" and not d.startswith("v_"):
+            await answer_cb(cb["id"])
 
         if MAJBURIY_TEKSHIRUV and not is_adm and not await check_sub(uid):
+            await answer_cb(cb["id"])
             await ask_sub(cid, fname, mid, next_cb=d if d != "menu" else "menu")
             return
 
-        if d == "menu": await main_menu(cid, fname, mid, is_adm); return
-        if d == "info_page": await show_info(cid, mid); return
-        if d.startswith("open_"): await show_single(cid, d.replace("open_", ""), mid); return
-        if d.startswith("cat_"): await show_cand(cid, mid, d[4:]); return
+        if d == "menu":
+            await main_menu(cid, fname, mid, is_adm)
+            return
+        if d == "info_page":
+            await show_info(cid, mid)
+            return
+        if d.startswith("open_"):
+            await show_single(cid, d.replace("open_", ""), mid, user_id=uid)
+            return
+        if d.startswith("cat_"):
+            await show_cand(cid, mid, d[4:], user_id=uid)
+            return
+        if d == "already_voted":
+            await answer_cb(cb["id"], "Siz ovoz berdiz! Qayta ovoz berish mumkin emas.", True)
+            return
         if d.startswith("v_"):
             if DB.get("closed"):
                 await answer_cb(cb["id"], "🔒 Saylov yakunlangan!", True)
                 return
             nid = d[2:]
             nom = NOMZOD_BY_ID.get(nid)
-            if not nom: return
-            already = any(r["user_id"] == uid and r["kat"] == nom["kat"] and r["status"] == "active" for r in DB["records"])
-            if already:
-                await answer_cb(cb["id"], "⚠️ Siz bu yo‘nalishda ovoz bergansiz!", True)
+            if not nom:
+                await answer_cb(cb["id"])
                 return
+            if get_user_voted_nid(uid, nom["kat"]):
+                await answer_cb(cb["id"], "Siz ovoz berdiz! Qayta ovoz berish mumkin emas.", True)
+                await show_cand(cid, mid, nom["kat"], user_id=uid)
+                return
+
             DB["records"].append({
-                "user_id": uid, "username": uname, "full_name": fname,
-                "kat": nom["kat"], "nomzod_id": nom["id"], "nomzod_fio": nom["fio"],
-                "time": now_uz().strftime("%Y-%m-%d %H:%M:%S"), "ts": now_uz().timestamp(),
-                "status": "active", "flag": "Toza"
+                "user_id": str(uid),
+                "username": uname,
+                "full_name": fname,
+                "kat": nom["kat"],
+                "nomzod_id": nom["id"],
+                "nomzod_fio": nom["fio"],
+                "time": now_uz().strftime("%Y-%m-%d %H:%M:%S"),
+                "ts": now_uz().timestamp(),
+                "status": "active",
+                "flag": "Toza"
             })
             schedule_save()
-            await answer_cb(cb["id"], f"✅ Ovozingiz qabul qilindi: {nom['fio']}", True)
-            await show_cand(cid, mid, nom["kat"])
+            await answer_cb(cb["id"], "Siz ovoz berdiz!", True)
+            await show_cand(cid, mid, nom["kat"], user_id=uid)
         elif d == "results":
             await show_res(cid, mid, is_adm)
         elif is_adm:
-            if d == "admin_panel": await show_adm(cid, mid)
+            if d == "admin_panel":
+                await show_adm(cid, mid)
             elif d == "adm_links":
                 txt = f"{em('LIST', '🔗')} <b>NOMZODLARNING SHAXSIY HAVOLALARI</b>\n\n<i>Nusxalash uchun nomzod tugmasini bosing:</i>"
                 kb = [[btn(f"{n['id']}. {' '.join(n['fio'].split()[:2])} — Nusxalash", copy_text=f"https://t.me/tstu_yetakchi_bot?start=nomzod_{n['id']}", style="primary", emoji_key="CHECK")] for n in NOMZODLAR]
                 kb.append([btn("Admin panelga qaytish", "admin_panel", style="danger", emoji_key="BACK")])
                 await api("sendMessage", {"chat_id": cid, "text": txt, "parse_mode": "HTML", "reply_markup": json.dumps({"inline_keyboard": kb})})
-            elif d == "adm_csv": await send_csv(cid)
+            elif d == "adm_csv":
+                await send_csv(cid)
             elif d == "adm_toggle_hide":
                 DB["hide_results"] = not DB["hide_results"]
                 schedule_save()
@@ -461,9 +547,11 @@ async def handle_update(upd):
                 schedule_save()
                 await show_adm(cid, mid)
 
+
 # ==================== RENDER PORT & BOT LOOP ====================
 async def health_check(request):
     return web.Response(text="TSTU Saylov Bot ishlayapti!")
+
 
 async def bot_loop():
     global session
@@ -486,6 +574,7 @@ async def bot_loop():
                 print("Loop xatosi:", e)
             await asyncio.sleep(0.01)
 
+
 async def start_services():
     app = web.Application()
     app.router.add_get("/", health_check)
@@ -496,6 +585,7 @@ async def start_services():
     await site.start()
     print(f"Web server {port}-portda ishga tushdi!")
     await bot_loop()
+
 
 if __name__ == "__main__":
     asyncio.run(start_services())
