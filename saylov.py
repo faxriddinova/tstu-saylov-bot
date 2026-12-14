@@ -491,10 +491,10 @@ async def handle_update(upd):
             await show_info(cid, mid)
             return
         if d.startswith("open_"):
-            await show_single(cid, d.replace("open_", ""), mid, user_id=uid)
+            await show_single(cid, d.replace("open_", ""), None, user_id=uid)
             return
         if d.startswith("cat_"):
-            await show_cand(cid, mid, d[4:], user_id=uid)
+            await show_cand(cid, None, d[4:], user_id=uid)
             return
         if d == "already_voted":
             await answer_cb(cb["id"], "Siz ovoz berdingiz! Qayta ovoz berish mumkin emas.", True)
@@ -510,7 +510,7 @@ async def handle_update(upd):
                 return
             if get_user_voted_nid(uid, nom["kat"]):
                 await answer_cb(cb["id"], "Siz ovoz berdingiz! Qayta ovoz berish mumkin emas.", True)
-                await show_cand(cid, mid, nom["kat"], user_id=uid)
+                await show_cand(cid, None, nom["kat"], user_id=uid)
                 return
 
             DB["records"].append({
@@ -527,7 +527,7 @@ async def handle_update(upd):
             })
             schedule_save()
             await answer_cb(cb["id"], "Siz ovoz berdingiz!", True)
-            await show_cand(cid, mid, nom["kat"], user_id=uid)
+            await show_cand(cid, None, nom["kat"], user_id=uid)
         elif d == "results":
             await show_res(cid, mid, is_adm)
         elif is_adm:
