@@ -268,12 +268,12 @@ async def show_cand(chat_id, msg_id, kat, user_id=None):
 
         if voted_nid:
             is_chosen = (nid_str == voted_nid)
-            belgi = "" if is_chosen else "🔒 "
+            belgi = "✅ " if is_chosen else "🔒 "
             lbl = f"{belgi}{i+1}. {qisqa}" if hide else f"{belgi}{i+1}. {qisqa} ({c})"
             kb.append([btn(
                 lbl,
                 "already_voted",
-                style="success" if is_chosen else "secondary",
+                style="success" if is_chosen else "primary",
                 emoji_key="CHECK" if is_chosen else None
             )])
         else:
