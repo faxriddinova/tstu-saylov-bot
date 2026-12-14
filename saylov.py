@@ -251,7 +251,7 @@ async def show_cand(chat_id, msg_id, kat, user_id=None):
 
     txt = f"{em('LIST', '📋')} <b>{html.escape(kat).upper()}</b>\n{get_status_line()}\n"
     if voted_nid:
-        txt += f"\n{em('CHECK', '✅')} <b>Siz ovoz berdiz!</b> Bu yo‘nalishda qayta ovoz berish mumkin emas.\n"
+        txt += f"\n{em('CHECK', '✅')} <b>Siz ovoz berdingiz!</b> Bu yo‘nalishda qayta ovoz berish mumkin emas.\n"
     txt += "\n"
 
     kb = []
@@ -290,7 +290,7 @@ async def show_single(chat_id, nid, msg_id=None, user_id=None):
         f"{em('CHART', '📊')} Ovozlar: {ovoz_txt}\n{get_status_line()}"
     )
     if voted_nid:
-        action_btn = btn("✅ Siz ovoz berdiz", "already_voted", style="success", emoji_key="CHECK")
+        action_btn = btn("✅ Siz ovoz berdingiz", "already_voted", style="success", emoji_key="CHECK")
     else:
         action_btn = btn("Ovoz berish" if hide else f"Ovoz berish ({c})", f"v_{nom['id']}", style="success", emoji_key="CHECK")
 
@@ -491,7 +491,7 @@ async def handle_update(upd):
             await show_cand(cid, mid, d[4:], user_id=uid)
             return
         if d == "already_voted":
-            await answer_cb(cb["id"], "Siz ovoz berdiz! Qayta ovoz berish mumkin emas.", True)
+            await answer_cb(cb["id"], "Siz ovoz berdingiz! Qayta ovoz berish mumkin emas.", True)
             return
         if d.startswith("v_"):
             if DB.get("closed"):
@@ -503,7 +503,7 @@ async def handle_update(upd):
                 await answer_cb(cb["id"])
                 return
             if get_user_voted_nid(uid, nom["kat"]):
-                await answer_cb(cb["id"], "Siz ovoz berdiz! Qayta ovoz berish mumkin emas.", True)
+                await answer_cb(cb["id"], "Siz ovoz berdingiz! Qayta ovoz berish mumkin emas.", True)
                 await show_cand(cid, mid, nom["kat"], user_id=uid)
                 return
 
@@ -520,7 +520,7 @@ async def handle_update(upd):
                 "flag": "Toza"
             })
             schedule_save()
-            await answer_cb(cb["id"], "Siz ovoz berdiz!", True)
+            await answer_cb(cb["id"], "Siz ovoz berdingiz!", True)
             await show_cand(cid, mid, nom["kat"], user_id=uid)
         elif d == "results":
             await show_res(cid, mid, is_adm)
