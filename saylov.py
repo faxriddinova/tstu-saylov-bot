@@ -188,8 +188,6 @@ def make_bar(pct):
 
 
 async def push_screen(chat_id, text, kb, msg_id=None):
-    if len(text) > 4000:
-        text = text[:3980] + "..."
     payload = {
         "chat_id": chat_id,
         "text": text,
@@ -262,9 +260,15 @@ async def show_cand(chat_id, msg_id, kat, user_id=None):
         txt += f"{em('USER', '👤')} <b>{i+1}. {html.escape(n['fio'])}</b>\n{em('DOT', '🔸')} <i>{html.escape(n['info'])}</i>\n\n"
 
         if voted_nid:
-            belgi = "✅ " if nid_str == voted_nid else "🔒 "
+            is_chosen = (nid_str == voted_nid)
+            belgi = "" if is_chosen else "🔒 "
             lbl = f"{belgi}{i+1}. {qisqa}" if hide else f"{belgi}{i+1}. {qisqa} ({c})"
-            kb.append([btn(lbl, "already_voted", style="success" if nid_str == voted_nid else "secondary", emoji_key="CHECK" if nid_str == voted_nid else None)])
+            kb.append([btn(
+                lbl,
+                "already_voted",
+                style="success" if is_chosen else "secondary",
+                emoji_key="CHECK" if is_chosen else None
+            )])
         else:
             lbl = f"{i+1}. {qisqa}" if hide else f"{i+1}. {qisqa} ({c})"
             kb.append([btn(lbl, f"v_{n['id']}", style="success", emoji_key="CHECK")])
@@ -290,7 +294,7 @@ async def show_single(chat_id, nid, msg_id=None, user_id=None):
         f"{em('CHART', '📊')} Ovozlar: {ovoz_txt}\n{get_status_line()}"
     )
     if voted_nid:
-        action_btn = btn("✅ Siz ovoz berdingiz", "already_voted", style="success", emoji_key="CHECK")
+        action_btn = btn("Siz ovoz berdingiz", "already_voted", style="success", emoji_key="CHECK")
     else:
         action_btn = btn("Ovoz berish" if hide else f"Ovoz berish ({c})", f"v_{nom['id']}", style="success", emoji_key="CHECK")
 
@@ -306,37 +310,32 @@ async def show_res(chat_id, msg_id=None, is_adm=False):
     if DB.get("hide_results") and not is_adm:
         txt = (
             f"{em('WARN', '🕵️')} <b>NATIJALAR VAQTINCHA YASHIRILGAN</b>\n\n"
-            f"<blockquote>{em('CLOCK', '📅')} Yakuniy natijalar <b>18-dekabr, soat 23:59</b> da e’lon qilinadi!</blockquote>\n{get_status_line()}"
+            f"Yakuniy natijalar <b>18-dekabr, soat 23:59</b> da e’lon qilinadi.\n{get_status_line()}"
         )
         kb = [[btn("Asosiy menyu", "menu", style="danger", emoji_key="BACK")]]
         await push_screen(chat_id, txt, kb, msg_id)
         return
 
     counts = get_vote_counts()
-    txt = f"{em('CHART', '📊')} <b>JONLI NATIJALAR VA REYTING</b>\n{get_status_line()}\n\n"
-
-    fak_items = sorted([n for n in NOMZODLAR if n["kat"] == "Fakultet yetakchilari"], key=lambda x: counts[str(x["id"])], reverse=True)
-    fak_tot = sum(counts[str(n["id"])] for n in fak_items)
-    txt += f"<blockquote>{em('BINO', '🏛')} <b>FAKULTETLAR FAOLLIGI REYTINGI</b> (Jami: {fak_tot})\n\n"
-    for i, n in enumerate(fak_items):
-        c = counts[str(n["id"])]
-        p = round(c / fak_tot * 100) if fak_tot else 0
-        medal = "🥇" if (i == 0 and c > 0) else ("🥈" if (i == 1 and c > 0) else ("🥉" if (i == 2 and c > 0) else f"{i+1}."))
-        txt += f"{medal} <b>{html.escape(n['fak'])}</b> — {c} ({p}%)\n{make_bar(p)}\n"
-    txt += "</blockquote>\n\n"
+    lines = [f"{em('CHART', '📊')} <b>JONLI NATIJALAR VA REYTING</b>", get_status_line(), ""]
 
     for kat in ["Fakultet yetakchilari", "Yo‘nalish koordinatorlari"]:
-        items = sorted([n for n in NOMZODLAR if n["kat"] == kat], key=lambda x: counts[str(x["id"])], reverse=True)
+        items = sorted(
+            [n for n in NOMZODLAR if n["kat"] == kat],
+            key=lambda x: counts[str(x["id"])],
+            reverse=True
+        )
         tot = sum(counts[str(n["id"])] for n in items)
-        txt += f"<blockquote>{em('TROPHY', '🏆')} <b>{html.escape(kat).upper()}</b> (Jami: {tot})\n\n"
+        lines.append(f"{em('TROPHY', '🏆')} <b>{html.escape(kat.upper())}</b> (Jami: {tot})")
         for i, n in enumerate(items):
             c = counts[str(n["id"])]
             p = round(c / tot * 100) if tot else 0
             qisqa = " ".join(n["fio"].split()[:2])
-            icon = em("TROPHY", "🏆") if (i == 0 and c > 0) else em("DOT", "•")
-            txt += f"{icon} <b>{html.escape(qisqa)}</b> — <b>{p}%</b> ({c})\n{make_bar(p)}\n"
-        txt += "</blockquote>\n\n"
+            medal = "🥇" if (i == 0 and c > 0) else ("🥈" if (i == 1 and c > 0) else ("🥉" if (i == 2 and c > 0) else f"{i+1}."))
+            lines.append(f"{medal} <b>{html.escape(qisqa)}</b> — <b>{c}</b> ({p}%)  {make_bar(p)}")
+        lines.append("")
 
+    txt = "\n".join(lines).strip()
     kb = [
         [btn("Yangilash", "results", style="primary", emoji_key="PLUS1")],
         [btn("Do‘stlarga ulashish", switch_inline="TSTU Yoshlar ittifoqi saylovining jonli natijalarini kuzating!", style="success", emoji_key="USER")],
